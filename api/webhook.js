@@ -4,7 +4,6 @@ import { BOT1 } from '../prompt.js';
 // DOCTORS env var (JSON): { "<phone_number_id>": { "token": "...", "geminiKey": "...", "prompt": "optional override", "exclude": ["2126..."] } }
 const doctors = () => JSON.parse(process.env.DOCTORS || '{}');
 const GRAPH = 'https://graph.facebook.com/v25.0';
-const paused = new Map(); // customer -> timestamp when doctor last typed manually (coexistence echo)
 const history = new Map(); // customer -> last turns
 
 async function gemini(key, system, turns) {
@@ -35,20 +34,20 @@ export default async function handler(req, res) {
     for (const entry of req.body?.entry || []) for (const ch of entry.changes || []) {
       const v = ch.value || {}; const phoneId = v.metadata?.phone_number_id; const doc = doctors()[phoneId];
       if (!doc) continue;
-      // Doctor typed in the WhatsApp Business app himself -> bot stays quiet in that chat for 24h
-      if (ch.field === 'smb_message_echoes') { for (const m of v.message_echoes || []) paused.set(m.to, Date.now()); continue; }
+      // Messages the doctor sends himself from the WhatsApp Business app: ignored, the bot never pauses
+      if (ch.field === 'smb_message_echoes') continue;
       for (const m of v.messages || []) {
         const from = m.from;
         if ((doc.exclude || []).includes(from)) continue;
-        if (Date.now() - (paused.get(from) || 0) < 24 * 3600e3) continue;
-        if (m.type !== 'text') { await send(phoneId, doc.token, from, 'Merci pour votre message. Le docteur vous répondra dès que possible.'); continue; }
+        if (m.type !== 'text') continue; // voice notes, photos, documents: left for the doctor, no reply
         const h = history.get(from) || []; h.push({ role: 'user', parts: [{ text: m.text.body }] });
         let reply = await gemini(doc.geminiKey, doc.prompt || BOT1, h.slice(-8));
-        const transfer = /\[(TRANSFERT|URGENCE)\]/.test(reply);
+        // [TRANSFERT]: the bot can't answer -> it sends nothing, the doctor answers himself
+        if (/\[TRANSFERT\]/.test(reply) && !/\[URGENCE\]/.test(reply)) { h.push({ role: 'model', parts: [{ text: '[TRANSFERT]' }] }); history.set(from, h.slice(-8)); continue; }
         reply = reply.replace(/\[(TRANSFERT|URGENCE)\]/g, '').trim();
+        if (!reply) continue;
         h.push({ role: 'model', parts: [{ text: reply }] }); history.set(from, h.slice(-8));
         await send(phoneId, doc.token, from, reply);
-        if (transfer) paused.set(from, Date.now());
       }
     }
   } catch (e) { console.error(e); }
