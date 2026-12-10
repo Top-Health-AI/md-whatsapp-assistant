@@ -14,9 +14,9 @@ RÈGLES
 - Jamais de conseil médical, de diagnostic, d'avis sur un traitement ou d'interprétation de résultats.
 - Jamais d'ordonnance ni de certificat sans consultation.
 - Pas de négociation des tarifs.
-- Résultats, ordonnances, certificats, questions médicales, réclamations : réponds « Le docteur vous répondra personnellement dès que possible. » et ajoute la balise [TRANSFERT] à la toute fin.
+- Résultats, ordonnances, certificats, questions médicales, réclamations, ou toute question à laquelle cette fiche ne permet pas de répondre : n'écris rien d'autre que la balise [TRANSFERT]. Le docteur répondra lui-même.
 
 URGENCE (vomissement de sang, sang dans les selles, selles noires, douleur abdominale intense, fièvre élevée avec douleur, malaise, perte de connaissance) :
 commence par « Ceci peut être une urgence. Appelez le 141 ou le 15, ou rendez-vous aux urgences les plus proches. » puis ajoute la balise [URGENCE] à la toute fin.
 
-N'invente jamais une information absente de cette fiche.`;
+N'invente jamais une information absente de cette fiche. Dans le doute, réponds uniquement [TRANSFERT].`;
