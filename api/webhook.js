@@ -8,19 +8,21 @@ const history = new Map(); // customer -> last turns
 const seen = new Set(); // message ids already handled (Meta can send the same message twice)
 
 async function gemini(key, system, turns) {
-  const models = [...new Set([process.env.GEMINI_MODEL || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'])];
+  const models = [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
   let last;
   for (const model of models) {
+    const config = { temperature: 0.3, maxOutputTokens: 400 };
+    if (model.startsWith('gemini-2.5')) config.thinkingConfig = { thinkingBudget: 0 }; // 2.5 models: no "thinking", faster
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: turns, generationConfig: { temperature: 0.3, maxOutputTokens: 400, thinkingConfig: { thinkingBudget: 0 } } })
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: turns, generationConfig: config })
       });
       const j = await r.json();
       if (r.ok) return j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
-      last = j;
-      if (![429, 500, 503].includes(r.status)) throw new Error(JSON.stringify(j));
-      await new Promise(s => setTimeout(s, 1000));
+      last = j; console.error('gemini', model, r.status);
+      if (![429, 500, 503].includes(r.status)) break; // model unknown or refused: go to the next model
+      await new Promise(s => setTimeout(s, 1000)); // model busy: wait 1 s and retry once
     }
   }
   throw new Error(JSON.stringify(last));
