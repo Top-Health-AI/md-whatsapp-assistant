@@ -5,6 +5,7 @@ import { BOT1 } from '../prompt.js';
 const doctors = () => JSON.parse(process.env.DOCTORS || '{}');
 const GRAPH = 'https://graph.facebook.com/v25.0';
 const history = new Map(); // customer -> last turns
+const seen = new Set(); // message ids already handled (Meta can send the same message twice)
 
 async function gemini(key, system, turns) {
   const models = [...new Set([process.env.GEMINI_MODEL || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'])];
@@ -46,6 +47,9 @@ export default async function handler(req, res) {
       // Messages the doctor sends himself from the WhatsApp Business app: ignored, the bot never pauses
       if (ch.field === 'smb_message_echoes') continue;
       for (const m of v.messages || []) {
+        if (seen.has(m.id)) continue; // same message delivered again: already answered
+        seen.add(m.id); if (seen.size > 1000) seen.clear();
+        if (Date.now() / 1000 - Number(m.timestamp) > 120) continue; // older than 2 minutes: late redelivery, no reply
         const from = m.from;
         if ((doc.exclude || []).includes(from)) continue;
         if (m.type !== 'text') continue; // voice notes, photos, documents: left for the doctor, no reply
