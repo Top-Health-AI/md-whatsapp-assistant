@@ -13,7 +13,7 @@ async function gemini(key, system, turns) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: turns, generationConfig: { temperature: 0.3, maxOutputTokens: 400 } })
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: turns, generationConfig: { temperature: 0.3, maxOutputTokens: 400, thinkingConfig: { thinkingBudget: 0 } } })
       });
       const j = await r.json();
       if (r.ok) return j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
