@@ -1,7 +1,7 @@
-import { BOT1 } from '../prompt.js';
+import { BOT1, CABINET } from '../prompt.js';
 
 // One deployment can serve many doctors: config per WhatsApp phone_number_id.
-// DOCTORS env var (JSON): { "<phone_number_id>": { "token": "...", "geminiKey": "...", "prompt": "optional override", "exclude": ["2126..."] } }
+// DOCTORS env var (JSON): { "<phone_number_id>": { "token": "...", "geminiKey": "...", "cabinet": "practice details (optional)", "prompt": "optional override", "exclude": ["2126..."] } }
 const doctors = () => JSON.parse(process.env.DOCTORS || '{}');
 const GRAPH = 'https://graph.facebook.com/v25.0';
 const history = new Map(); // customer -> last turns
@@ -56,7 +56,7 @@ export default async function handler(req, res) {
         if ((doc.exclude || []).includes(from)) continue;
         if (m.type !== 'text') continue; // voice notes, photos, documents: left for the doctor, no reply
         const h = history.get(from) || []; h.push({ role: 'user', parts: [{ text: m.text.body }] });
-        let reply = await gemini(doc.geminiKey, doc.prompt || BOT1, h.slice(-8));
+        let reply = await gemini(doc.geminiKey, doc.prompt || (doc.cabinet ? CABINET(doc.cabinet) : BOT1), h.slice(-8));
         // [TRANSFERT]: the bot can't answer -> it sends nothing, the doctor answers himself
         if (/\[TRANSFERT\]/.test(reply) && !/\[URGENCE\]/.test(reply)) { h.push({ role: 'model', parts: [{ text: '[TRANSFERT]' }] }); history.set(from, h.slice(-8)); continue; }
         reply = reply.replace(/\[(TRANSFERT|URGENCE)\]/g, '').trim();
