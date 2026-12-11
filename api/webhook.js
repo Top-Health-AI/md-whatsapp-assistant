@@ -7,13 +7,22 @@ const GRAPH = 'https://graph.facebook.com/v25.0';
 const history = new Map(); // customer -> last turns
 
 async function gemini(key, system, turns) {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL || 'gemini-2.5-flash'}:generateContent?key=${key}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: turns, generationConfig: { temperature: 0.3, maxOutputTokens: 400 } })
-  });
-  const j = await r.json();
-  if (!r.ok) throw new Error(JSON.stringify(j));
-  return j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
+  const models = [...new Set([process.env.GEMINI_MODEL || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'])];
+  let last;
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: turns, generationConfig: { temperature: 0.3, maxOutputTokens: 400 } })
+      });
+      const j = await r.json();
+      if (r.ok) return j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
+      last = j;
+      if (![429, 500, 503].includes(r.status)) throw new Error(JSON.stringify(j));
+      await new Promise(s => setTimeout(s, 1000));
+    }
+  }
+  throw new Error(JSON.stringify(last));
 }
 
 async function send(phoneId, token, to, text) {
