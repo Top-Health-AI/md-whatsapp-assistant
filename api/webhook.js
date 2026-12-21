@@ -1,9 +1,11 @@
 import { BOT1, CABINET } from '../prompt.js';
+import { VOICES, VOICE_RULES } from '../voices.js';
 
 // One deployment can serve many doctors: config per WhatsApp phone_number_id.
 // DOCTORS env var (JSON): { "<phone_number_id>": { "token": "...", "geminiKey": "...", "cabinet": "practice details (optional)", "prompt": "optional override", "exclude": ["2126..."] } }
 const doctors = () => JSON.parse(process.env.DOCTORS || '{}');
 const GRAPH = 'https://graph.facebook.com/v25.0';
+const BASE = process.env.PUBLIC_URL || 'https://md-whatsapp-assistant.vercel.app'; // where the voice/ files are served
 const history = new Map(); // customer -> last turns
 const seen = new Set(); // message ids already handled (Meta can send the same message twice)
 
@@ -36,6 +38,15 @@ async function send(phoneId, token, to, text) {
   if (!r.ok) console.error('send failed', await r.text());
 }
 
+async function sendAudio(phoneId, token, to, url) {
+  const r = await fetch(`${GRAPH}/${phoneId}/messages`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'audio', audio: { link: url } })
+  });
+  if (!r.ok) console.error('audio send failed', await r.text());
+  return r.ok;
+}
+
 export default async function handler(req, res) {
   if (req.method === 'GET') {
     const q = req.query;
@@ -56,7 +67,19 @@ export default async function handler(req, res) {
         if ((doc.exclude || []).includes(from)) continue;
         if (m.type !== 'text') continue; // voice notes, photos, documents: left for the doctor, no reply
         const h = history.get(from) || []; h.push({ role: 'user', parts: [{ text: m.text.body }] });
-        let reply = await gemini(doc.geminiKey, doc.prompt || (doc.cabinet ? CABINET(doc.cabinet) : BOT1), h.slice(-8));
+        const voices = VOICES[phoneId] || {};
+        const system = (doc.prompt || (doc.cabinet ? CABINET(doc.cabinet) : BOT1)) + (Object.keys(voices).length ? VOICE_RULES(voices) : '');
+        let reply = await gemini(doc.geminiKey, system, h.slice(-8));
+        // [VOCAL:id]: the doctor's recorded answer is sent alone, no text (never for an emergency)
+        const vm = /\[VOCAL:([\w-]+)\]/.exec(reply);
+        if (vm && voices[vm[1]] && !/\[URGENCE\]/.test(reply)) {
+          if (await sendAudio(phoneId, doc.token, from, `${BASE}/voice/${voices[vm[1]].file}`)) {
+            h.push({ role: 'model', parts: [{ text: `[Message vocal envoyé : ${voices[vm[1]].topic}]` }] }); history.set(from, h.slice(-8));
+            continue;
+          }
+          reply = '[TRANSFERT]'; // audio failed: leave it to the doctor rather than send nothing useful
+        }
+        reply = reply.replace(/\[VOCAL:[^\]]*\]/g, '').trim() || '[TRANSFERT]'; // unknown snippet id: treated as a transfer
         // [TRANSFERT]: the bot can't answer -> it sends nothing, the doctor answers himself
         if (/\[TRANSFERT\]/.test(reply) && !/\[URGENCE\]/.test(reply)) { h.push({ role: 'model', parts: [{ text: '[TRANSFERT]' }] }); history.set(from, h.slice(-8)); continue; }
         reply = reply.replace(/\[(TRANSFERT|URGENCE)\]/g, '').trim();
