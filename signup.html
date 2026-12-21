@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connect your WhatsApp to MD Assistant</title>
+<style>
+body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#FFFBF7;color:#30211F;margin:0;padding:40px 20px}
+.box{max-width:560px;margin:auto;background:#fff;border-radius:14px;padding:32px;box-shadow:0 4px 20px rgba(48,33,31,.08)}
+h1{font-size:24px;margin:0 0 8px}p{line-height:1.5}
+ol{padding-left:20px;line-height:1.7}
+button{background:#1877F2;color:#fff;border:0;border-radius:8px;padding:14px 22px;font-size:16px;cursor:pointer;width:100%;margin-top:12px}
+#out{margin-top:20px;padding:14px;border-radius:8px;background:#F1E5D8;display:none;white-space:pre-wrap;font-size:14px}
+small{color:#7a6a66}
+</style>
+</head>
+<body>
+<div class="box">
+<h1>Connect your WhatsApp to MD Assistant</h1>
+<p>You keep your number and your WhatsApp Business app. Have the phone with the app next to you.</p>
+<ol>
+<li>Click the button and log in with Facebook.</li>
+<li>Choose or create your business.</li>
+<li>Choose <b>Connect your existing WhatsApp Business app</b> and enter your practice number.</li>
+<li>Open the message in your WhatsApp Business app and scan the code shown on screen.</li>
+<li>Choose to share chat history, then finish.</li>
+</ol>
+<button onclick="launch()">Connect WhatsApp</button>
+<div id="out"></div>
+<p><small>Applina · MD Assistant</small></p>
+</div>
+<script>
+const APP_ID='1139938071774256', CONFIG_ID='1499876338773907';
+const info={};
+window.fbAsyncInit=function(){FB.init({appId:APP_ID,autoLogAppEvents:true,xfbml:true,version:'v21.0'});};
+window.addEventListener('message',e=>{
+  if(!/facebook\.com$/.test(new URL(e.origin).hostname))return;
+  try{const d=JSON.parse(e.data);
+    if(d.type==='WA_EMBEDDED_SIGNUP'){Object.assign(info,d.data||{},{event:d.event});show();}
+  }catch(_){}
+});
+function show(){const o=document.getElementById('out');o.style.display='block';
+  o.textContent=info.event==='FINISH'||info.event==='FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING'
+    ?'Done. Please take a screenshot of this box and send it to Dr. Lina.\n\n'+JSON.stringify(info,null,2)
+    :'Status: '+(info.event||'started')+'\n'+JSON.stringify(info,null,2);}
+function launch(){
+  FB.login(r=>{if(r.authResponse&&r.authResponse.code){info.code_received=true;show();}},{
+    config_id:CONFIG_ID,response_type:'code',override_default_response_type:true,
+    extras:{setup:{},featureType:'whatsapp_business_app_onboarding',sessionInfoVersion:'3'}
+  });
+}
+</script>
+<script async defer crossorigin="anonymous" src="https://connect.facebook.net/en_US/sdk.js"></script>
+</body>
+</html>
