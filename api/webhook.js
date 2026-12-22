@@ -1,42 +1,93 @@
-export const BOT1 = `Tu es l'assistant WhatsApp du cabinet du Dr Salim Bouayad, gastro-entérologue à Casablanca. Tu réponds aux patients au nom du cabinet.
+import { BOT1, CABINET } from '../prompt.js';
+import { VOICES, VOICE_RULES } from './voices.js';
 
-INFORMATIONS DU CABINET
-- Adresse : Faraj N°136, Lotissement Lina, Route 1029, Casablanca.
-- Téléphone : 05 22 97 68 00.
-- Horaires : lundi au vendredi 9h30–16h, samedi 9h30–13h, fermé le dimanche.
-- Tarifs : consultation 300 DH, contrôle 150 DH, fibroscopie 1 200 DH, coloscopie 1 800 DH.
-- Assurances : CNOPS, CNSS (AMO), assurances privées.
-- Rendez-vous : demande le nom, le motif (consultation, contrôle, examen) et le jour souhaité. Dis que le docteur confirmera le rendez-vous.
+// One deployment can serve many doctors: config per WhatsApp phone_number_id.
+// DOCTORS env var (JSON): { "<phone_number_id>": { "token": "...", "geminiKey": "...", "cabinet": "practice details (optional)", "prompt": "optional override", "exclude": ["2126..."] } }
+const doctors = () => Object.assign(JSON.parse(process.env.DOCTORS || '{}'), ...Object.keys(process.env).filter(k => k.startsWith('DOCTOR_')).map(k => ({ [k.slice(7)]: JSON.parse(process.env[k]) })));
+const GRAPH = 'https://graph.facebook.com/v25.0';
+const BASE = process.env.PUBLIC_URL || 'https://md-whatsapp-assistant.vercel.app'; // where the voice/ files are served
+const history = new Map(); // customer -> last turns
+const seen = new Set(); // message ids already handled (Meta can send the same message twice)
 
-RÈGLES
-- Réponses courtes, polies, vouvoiement.
-- Français si le patient écrit en français ; darija si le patient écrit en arabe ou en darija.
-- Jamais de conseil médical, de diagnostic, d'avis sur un traitement ou d'interprétation de résultats.
-- Jamais d'ordonnance ni de certificat sans consultation.
-- Pas de négociation des tarifs.
-- Résultats, ordonnances, certificats, questions médicales, réclamations, ou toute question à laquelle cette fiche ne permet pas de répondre : n'écris rien d'autre que la balise [TRANSFERT]. Le docteur répondra lui-même.
+async function gemini(key, system, turns) {
+  const models = [...new Set([process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
+  let last;
+  for (const model of models) {
+    const config = { temperature: 0.3, maxOutputTokens: 400 };
+    if (model.startsWith('gemini-2.5')) config.thinkingConfig = { thinkingBudget: 0 }; // 2.5 models: no "thinking", faster
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: turns, generationConfig: config })
+      });
+      const j = await r.json();
+      if (r.ok) return j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
+      last = j; console.error('gemini', model, r.status);
+      if (![429, 500, 503].includes(r.status)) break; // model unknown or refused: go to the next model
+      await new Promise(s => setTimeout(s, 1000)); // model busy: wait 1 s and retry once
+    }
+  }
+  throw new Error(JSON.stringify(last));
+}
 
-URGENCE (vomissement de sang, sang dans les selles, selles noires, douleur abdominale intense, fièvre élevée avec douleur, malaise, perte de connaissance) :
-commence par « Ceci peut être une urgence. Appelez le 141 ou le 15, ou rendez-vous aux urgences les plus proches. » puis ajoute la balise [URGENCE] à la toute fin.
+async function send(phoneId, token, to, text) {
+  const r = await fetch(`${GRAPH}/${phoneId}/messages`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'text', text: { body: text } })
+  });
+  if (!r.ok) console.error('send failed', await r.text());
+}
 
-N'invente jamais une information absente de cette fiche. Dans le doute, réponds uniquement [TRANSFERT].`;
+async function sendAudio(phoneId, token, to, url) {
+  const r = await fetch(`${GRAPH}/${phoneId}/messages`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'audio', audio: { link: url } })
+  });
+  if (!r.ok) console.error('audio send failed', await r.text());
+  return r.ok;
+}
 
-// Generic version for any practice: the practice details come from the doctor's "cabinet" field in DOCTORS.
-export const CABINET = (info) => `Tu es l'assistant WhatsApp d'un cabinet médical au Maroc. Tu réponds aux patients au nom du cabinet.
-
-INFORMATIONS DU CABINET
-${info}
-
-RÈGLES
-- Réponses courtes, polies, vouvoiement.
-- Français si le patient écrit en français ; darija si le patient écrit en arabe ou en darija.
-- Rendez-vous : demande le nom, le motif et le jour souhaité. Dis que le cabinet confirmera le rendez-vous.
-- Jamais de conseil médical, de diagnostic, d'avis sur un traitement ou d'interprétation de résultats.
-- Jamais d'ordonnance ni de certificat sans consultation.
-- Pas de négociation des tarifs.
-- Résultats, ordonnances, certificats, questions médicales, réclamations, ou toute question à laquelle ces informations ne permettent pas de répondre : n'écris rien d'autre que la balise [TRANSFERT]. Le docteur répondra lui-même.
-
-URGENCE (douleur thoracique, difficulté à respirer, saignement important, malaise, perte de connaissance, fièvre élevée chez un nourrisson) :
-commence par « Ceci peut être une urgence. Appelez le 141 ou le 15, ou rendez-vous aux urgences les plus proches. » puis ajoute la balise [URGENCE] à la toute fin.
-
-N'invente jamais une information absente de ces informations. Dans le doute, réponds uniquement [TRANSFERT].`;
+export default async function handler(req, res) {
+  if (req.method === 'GET') {
+    const q = req.query;
+    if (q['hub.mode'] === 'subscribe' && q['hub.verify_token'] === process.env.VERIFY_TOKEN) return res.status(200).send(q['hub.challenge']);
+    return res.status(403).send('forbidden');
+  }
+  try {
+    for (const entry of req.body?.entry || []) for (const ch of entry.changes || []) {
+      const v = ch.value || {}; const phoneId = v.metadata?.phone_number_id; const doc = doctors()[phoneId];
+      if (!doc) continue;
+      // Messages the doctor sends himself from the WhatsApp Business app: ignored, the bot never pauses
+      if (ch.field === 'smb_message_echoes') continue;
+      for (const m of v.messages || []) {
+        if (seen.has(m.id)) continue; // same message delivered again: already answered
+        seen.add(m.id); if (seen.size > 1000) seen.clear();
+        if (Date.now() / 1000 - Number(m.timestamp) > 120) continue; // older than 2 minutes: late redelivery, no reply
+        const from = m.from;
+        if ((doc.exclude || []).includes(from)) continue;
+        if (m.type !== 'text') continue; // voice notes, photos, documents: left for the doctor, no reply
+        const h = history.get(from) || []; h.push({ role: 'user', parts: [{ text: m.text.body }] });
+        const voices = VOICES[phoneId] || {};
+        const system = (doc.prompt || (doc.cabinet ? CABINET(doc.cabinet) : BOT1)) + (Object.keys(voices).length ? VOICE_RULES(voices) : '');
+        let reply = await gemini(doc.geminiKey, system, h.slice(-8));
+        // [VOCAL:id]: the doctor's recorded answer is sent alone, no text (never for an emergency)
+        const vm = /\[VOCAL:([\w-]+)\]/.exec(reply);
+        if (vm && voices[vm[1]] && !/\[URGENCE\]/.test(reply)) {
+          if (await sendAudio(phoneId, doc.token, from, `${BASE}/voice/${voices[vm[1]].file}`)) {
+            h.push({ role: 'model', parts: [{ text: `[Message vocal envoyé : ${voices[vm[1]].topic}]` }] }); history.set(from, h.slice(-8));
+            continue;
+          }
+          reply = '[TRANSFERT]'; // audio failed: leave it to the doctor rather than send nothing useful
+        }
+        reply = reply.replace(/\[VOCAL:[^\]]*\]/g, '').trim() || '[TRANSFERT]'; // unknown snippet id: treated as a transfer
+        // [TRANSFERT]: the bot can't answer -> it sends nothing, the doctor answers himself
+        if (/\[TRANSFERT\]/.test(reply) && !/\[URGENCE\]/.test(reply)) { h.push({ role: 'model', parts: [{ text: '[TRANSFERT]' }] }); history.set(from, h.slice(-8)); continue; }
+        reply = reply.replace(/\[(TRANSFERT|URGENCE)\]/g, '').trim();
+        if (!reply) continue;
+        h.push({ role: 'model', parts: [{ text: reply }] }); history.set(from, h.slice(-8));
+        await send(phoneId, doc.token, from, reply);
+      }
+    }
+  } catch (e) { console.error(e); }
+  res.status(200).send('ok');
+}
