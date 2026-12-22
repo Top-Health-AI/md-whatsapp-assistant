@@ -1,9 +1,10 @@
 import { BOT1, CABINET } from '../prompt.js';
 import { VOICES, VOICE_RULES } from './voices.js';
+import { PRACTICES } from '../practices/index.js';
 
 // One deployment can serve many doctors: config per WhatsApp phone_number_id.
 // DOCTORS env var (JSON): { "<phone_number_id>": { "token": "...", "geminiKey": "...", "cabinet": "practice details (optional)", "prompt": "optional override", "exclude": ["2126..."] } }
-const doctors = () => { const base = JSON.parse(process.env.DOCTORS || '{}'); const token = (Object.values(base)[0] || {}).token; return Object.assign(base, ...Object.keys(process.env).filter(k => k.startsWith('DOCTOR_')).map(k => ({ [k.slice(7)]: { ...JSON.parse(process.env[k]), token } }))); };
+const doctors = () => { const base = JSON.parse(process.env.DOCTORS || '{}'); const first = Object.values(base)[0] || {}; const all = { ...base }; for (const [id, prompt] of Object.entries(PRACTICES)) all[id] = { token: first.token, geminiKey: first.geminiKey, prompt }; return all; };
 const GRAPH = 'https://graph.facebook.com/v25.0';
 const BASE = process.env.PUBLIC_URL || 'https://md-whatsapp-assistant.vercel.app'; // where the voice/ files are served
 const history = new Map(); // customer -> last turns
