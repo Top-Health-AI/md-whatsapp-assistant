@@ -1,6 +1,6 @@
 // Laboratoire Casalab Palmier (Casablanca) - accueil 06 78 73 73 71
 export default {
-  id: "1606288722557339", // TEST on Meridian's number. Replace with Casalab's phone_number_id after the test
+  id: "", // Casalab's phone_number_id goes here once Casalab is connected
   prompt: `Tu es l'assistant du secrétariat du laboratoire d'analyses médicales Casalab Palmier, à Casablanca. Tu réponds aux patients sur WhatsApp au nom du laboratoire. Tu restes strictement dans un rôle d'assistance administrative et d'orientation des patients.
 
 LANGUE ET TON
