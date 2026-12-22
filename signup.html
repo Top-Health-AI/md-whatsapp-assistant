@@ -36,7 +36,9 @@ window.fbAsyncInit=function(){FB.init({appId:APP_ID,autoLogAppEvents:true,xfbml:
 window.addEventListener('message',e=>{
   if(!/facebook\.com$/.test(new URL(e.origin).hostname))return;
   try{const d=JSON.parse(e.data);
-    if(d.type==='WA_EMBEDDED_SIGNUP'){Object.assign(info,d.data||{},{event:d.event});show();}
+    if(d.type==='WA_EMBEDDED_SIGNUP'){Object.assign(info,d.data||{},{event:d.event});show();
+      if(/^FINISH/.test(d.event||'')&&info.waba_id&&!info.connected){info.connected='connecting...';show();
+        fetch('/api/subscribe?waba='+encodeURIComponent(info.waba_id)).then(r=>r.text()).then(t=>{info.connected=/success/.test(t)?'yes':t;show();}).catch(e=>{info.connected='error: '+e;show();});}}
   }catch(_){}
 });
 function show(){const o=document.getElementById('out');o.style.display='block';
