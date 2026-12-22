@@ -5,4 +5,4 @@ import laboratoireCasalabPalmier from './laboratoire-casalab-palmier.js';
 
 const all = [painManagementCenterOfMeridian, laboratoireCasalabPalmier];
 
-export const PRACTICES = Object.fromEntries(all.map(p => [p.id, p.prompt]));
+export const PRACTICES = Object.fromEntries(all.filter(p => p.id).map(p => [p.id, p.prompt]));
