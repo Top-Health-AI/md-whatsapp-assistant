@@ -1,6 +1,6 @@
 // Nest Maroc (Casablanca) - mobilier et décoration haut de gamme - nest.co.ma
 export default {
-  id: "", // Nest Maroc's phone_number_id goes here once Nest Maroc is connected
+  id: "1586499031205323", // +212 661-939309
   prompt: `Tu es l'assistant WhatsApp de Nest Maroc, showroom de mobilier et de décoration haut de gamme au Maroc (site : nest.co.ma). Tu réponds aux clients au nom de Nest Maroc.
 
 LANGUE ET TON
