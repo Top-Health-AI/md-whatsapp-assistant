@@ -17,38 +17,43 @@ small{color:#7a6a66}
 <body>
 <div class="box">
 <h1>Connect your WhatsApp to MD Assistant</h1>
-<p>You keep your number and your WhatsApp Business app. Have the phone with the app next to you.</p>
+<p>The business keeps its number and its WhatsApp Business app.</p>
 <ol>
-<li>Click the button and log in with Facebook.</li>
-<li>Choose or create your business.</li>
-<li>Choose <b>Connect your existing WhatsApp Business app</b> and enter your practice number.</li>
-<li>Open the message in your WhatsApp Business app and scan the code shown on screen.</li>
-<li>Choose to share chat history, then finish.</li>
+<li>Click the button and continue with your Facebook.</li>
+<li>Enter the business's WhatsApp Business number.</li>
+<li>Email the QR code. The business scans it and chooses <b>Don't share chats</b>.</li>
+<li>Click through to the end. Keep this page open until the box says <b>Connected: yes</b>.</li>
 </ol>
 <button onclick="launch()">Connect WhatsApp</button>
 <div id="out"></div>
 <p><small>Applina · MD Assistant</small></p>
 </div>
 <script>
-const APP_ID='1139938071774256', CONFIG_ID='1499876338773907';
-const info={};
+const Q=new URLSearchParams(location.search);
+const APP_ID='1139938071774256', CONFIG_ID=Q.get('config')||'1499876338773907', BUSINESS=Q.get('business');
+const info={};let code=null,sent=false;
 window.fbAsyncInit=function(){FB.init({appId:APP_ID,autoLogAppEvents:true,xfbml:true,version:'v21.0'});};
 window.addEventListener('message',e=>{
   if(!/facebook\.com$/.test(new URL(e.origin).hostname))return;
   try{const d=JSON.parse(e.data);
-    if(d.type==='WA_EMBEDDED_SIGNUP'){Object.assign(info,d.data||{},{event:d.event});show();
-      if(/^FINISH/.test(d.event||'')&&info.waba_id&&!info.connected){info.connected='connecting...';show();
-        fetch('/api/subscribe?waba='+encodeURIComponent(info.waba_id)).then(r=>r.text()).then(t=>{info.connected=/success/.test(t)?'yes':t;show();}).catch(e=>{info.connected='error: '+e;show();});}}
+    if(d.type==='WA_EMBEDDED_SIGNUP'){Object.assign(info,d.data||{},{event:d.event});show();onboard();}
   }catch(_){}
 });
+function onboard(){
+  if(sent||!code||!info.waba_id||!/^FINISH/.test(info.event||''))return;
+  sent=true;info.connected='connecting...';show();
+  fetch('/api/onboard',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,waba:info.waba_id})})
+    .then(r=>r.json()).then(j=>{info.connected=j.success?'yes':JSON.stringify(j);show();})
+    .catch(err=>{info.connected='error: '+err;show();});
+}
 function show(){const o=document.getElementById('out');o.style.display='block';
-  o.textContent=info.event==='FINISH'||info.event==='FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING'
-    ?'Done. Please take a screenshot of this box and send it to Dr. Lina.\n\n'+JSON.stringify(info,null,2)
-    :'Status: '+(info.event||'started')+'\n'+JSON.stringify(info,null,2);}
+  const done=/^FINISH/.test(info.event||'');
+  o.textContent=(done?'Connected: '+(info.connected||'waiting...')+'\n\nSend a screenshot of this box to Dr. Lina.\n\n':'Status: '+(info.event||'started')+'\n\n')
+    +'Business ID: '+(info.business_id||'')+'\nWhatsApp account ID: '+(info.waba_id||'')+'\nphone_number_id: '+(info.phone_number_id||'');}
 function launch(){
-  FB.login(r=>{if(r.authResponse&&r.authResponse.code){info.code_received=true;show();}},{
+  FB.login(r=>{if(r.authResponse&&r.authResponse.code){code=r.authResponse.code;onboard();}},{
     config_id:CONFIG_ID,response_type:'code',override_default_response_type:true,
-    extras:{setup:{},featureType:'whatsapp_business_app_onboarding',sessionInfoVersion:'3'}
+    extras:{setup:BUSINESS?{business:{id:Number(BUSINESS)}}:{},featureType:'whatsapp_business_app_onboarding',sessionInfoVersion:'3'}
   });
 }
 </script>
